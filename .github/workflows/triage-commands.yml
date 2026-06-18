@@ -1,0 +1,316 @@
+name: Triage Commands
+
+on:
+  issue_comment:
+    types:
+      - created
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  triage:
+    if: ${{ startsWith(github.event.comment.body, '/') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Apply maintainer triage commands
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const body = (context.payload.comment.body || "").trim();
+            const association = context.payload.comment.author_association || "NONE";
+            const maintainerAssociations = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+            const actor = context.payload.comment.user.login;
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issue = context.payload.issue;
+            const issueNumber = issue.number;
+            const isPullRequest = Boolean(issue.pull_request);
+            const labels = new Set((issue.labels || []).map((label) => label.name));
+            const assignees = (issue.assignees || []).map((assignee) => assignee.login);
+
+            async function addLabels(labels) {
+              if (!labels.length) {
+                return;
+              }
+
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                labels,
+              });
+            }
+
+            async function removeLabel(name) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner,
+                  repo,
+                  issue_number: issueNumber,
+                  name,
+                });
+              } catch (error) {
+                if (error.status !== 404) {
+                  throw error;
+                }
+              }
+            }
+
+            async function removeLabels(labels) {
+              for (const label of labels) {
+                await removeLabel(label);
+              }
+            }
+
+            async function closeCurrent() {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                state: "closed",
+              });
+            }
+
+            async function ensureTargetExists(targetNumber) {
+              try {
+                await github.rest.issues.get({
+                  owner,
+                  repo,
+                  issue_number: targetNumber,
+                });
+              } catch (error) {
+                if (error.status === 404) {
+                  core.setFailed(`Referenced item #${targetNumber} does not exist.`);
+                  return false;
+                }
+
+                throw error;
+              }
+
+              return true;
+            }
+
+            if (/^\/claim\s*$/i.test(body)) {
+              if (isPullRequest) {
+                core.setFailed("`/claim` can only be used on issues.");
+                return;
+              }
+
+              if (!labels.has("status: ready-for-work")) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issueNumber,
+                  body: `@${actor} this issue is not ready to be claimed yet. A maintainer can mark it ready with \`/triaged\`.`,
+                });
+                return;
+              }
+
+              if (assignees.length > 0) {
+                await github.rest.issues.removeAssignees({
+                  owner,
+                  repo,
+                  issue_number: issueNumber,
+                  assignees,
+                });
+              }
+
+              const claimed = await github.paginate(github.rest.issues.listForRepo, {
+                owner,
+                repo,
+                assignee: actor,
+                state: "open",
+                labels: "status: in-progress",
+                per_page: 100,
+              });
+              const otherClaims = claimed.filter((item) => item.number !== issueNumber && !item.pull_request);
+
+              if (otherClaims.length > 0) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issueNumber,
+                  body: `@${actor} you already have a claimed issue (#${otherClaims[0].number}). Please unclaim or finish that one first.`,
+                });
+                return;
+              }
+
+              await github.rest.issues.addAssignees({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                assignees: [actor],
+              });
+              await addLabels(["status: in-progress"]);
+              await removeLabels([
+                "status: ready-for-work",
+                "status: awaiting-claimer-response",
+                "status: needs-triage",
+                "status: needs-author-feedback",
+              ]);
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                body: `@${actor} claimed this issue. Thanks for taking it on.`,
+              });
+              return;
+            }
+
+            if (/^\/unclaim\s*$/i.test(body)) {
+              if (isPullRequest) {
+                core.setFailed("`/unclaim` can only be used on issues.");
+                return;
+              }
+
+              if (!assignees.includes(actor)) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issueNumber,
+                  body: `@${actor} you are not the current claimer for this issue.`,
+                });
+                return;
+              }
+
+              await github.rest.issues.removeAssignees({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                assignees: [actor],
+              });
+              await addLabels(["status: ready-for-work"]);
+              await removeLabels(["status: in-progress", "status: awaiting-claimer-response"]);
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                body: `@${actor} unclaimed this issue. It is available again.`,
+              });
+              return;
+            }
+
+            if (!maintainerAssociations.has(association)) {
+              core.info(`Ignoring maintainer-only command from ${association}.`);
+              return;
+            }
+
+            const duplicateMatch = body.match(/^\/duplicate\s+#(\d+)\s*$/i);
+            if (duplicateMatch) {
+              const canonicalNumber = Number(duplicateMatch[1]);
+
+              if (canonicalNumber === issueNumber) {
+                core.setFailed("A duplicate target must be different from the current item.");
+                return;
+              }
+
+              if (!(await ensureTargetExists(canonicalNumber))) {
+                return;
+              }
+
+              await addLabels(["status: duplicate"]);
+              await removeLabels([
+                "needs: compliance",
+                "needs: duplicate-review",
+                "needs: linked-context",
+                "needs: title",
+                "status: needs-triage",
+                "status: needs-author-feedback",
+                "status: superseded",
+                "status: ready-for-work",
+                "status: in-progress",
+                "status: awaiting-claimer-response",
+              ]);
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                body: isPullRequest
+                  ? `Closing this pull request as a duplicate of #${canonicalNumber}. Please continue review and discussion there.`
+                  : `Closing this issue as a duplicate of #${canonicalNumber}. Please continue discussion there.`,
+              });
+              await closeCurrent();
+              return;
+            }
+
+            const supersededMatch = body.match(/^\/superseded-by\s+#(\d+)\s*$/i);
+            if (supersededMatch) {
+              if (!isPullRequest) {
+                core.setFailed("`/superseded-by` can only be used on pull requests.");
+                return;
+              }
+
+              const replacementNumber = Number(supersededMatch[1]);
+
+              if (replacementNumber === issueNumber) {
+                core.setFailed("A superseding pull request must be different from the current pull request.");
+                return;
+              }
+
+              if (!(await ensureTargetExists(replacementNumber))) {
+                return;
+              }
+
+              await addLabels(["status: superseded"]);
+              await removeLabels([
+                "needs: compliance",
+                "needs: duplicate-review",
+                "needs: linked-context",
+                "needs: title",
+                "status: needs-triage",
+                "status: needs-author-feedback",
+                "status: duplicate",
+                "status: ready-for-work",
+                "status: in-progress",
+                "status: awaiting-claimer-response",
+              ]);
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                body: `Closing this pull request as superseded by #${replacementNumber}. Please continue review there.`,
+              });
+              await closeCurrent();
+              return;
+            }
+
+            if (/^\/needs-info\s*$/i.test(body)) {
+              await addLabels(["status: needs-author-feedback"]);
+              await removeLabels([
+                "status: needs-triage",
+                "status: duplicate",
+                "status: superseded",
+                "status: ready-for-work",
+                "status: in-progress",
+                "status: awaiting-claimer-response",
+              ]);
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                body: isPullRequest
+                  ? "A maintainer needs more information before this pull request can move forward. Please address the requested context or changes in a follow-up update."
+                  : "A maintainer needs more information before this issue can be triaged. Please add the requested context so it can move forward.",
+              });
+              return;
+            }
+
+            if (/^\/triaged\s*$/i.test(body)) {
+              if (!isPullRequest) {
+                await addLabels(["status: ready-for-work"]);
+              }
+              await removeLabels([
+                "needs: duplicate-review",
+                "status: needs-triage",
+                "status: needs-author-feedback",
+                "status: awaiting-claimer-response",
+                "status: in-progress",
+              ]);
+              return;
+            }
+
+            core.info("No supported triage command detected.");

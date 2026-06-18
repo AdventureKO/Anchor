@@ -1,0 +1,117 @@
+[
+  {
+    "name": "area: automation",
+    "color": "0E8A16",
+    "description": "GitHub workflows, templates, labels, and repository automation."
+  },
+  {
+    "name": "area: docs",
+    "color": "0052CC",
+    "description": "Project documentation and contributor guidance."
+  },
+  {
+    "name": "area: source",
+    "color": "1D76DB",
+    "description": "Application or library source code."
+  },
+  {
+    "name": "area: tests",
+    "color": "BFD4F2",
+    "description": "Automated tests and test infrastructure."
+  },
+  {
+    "name": "kind: bug",
+    "color": "D73A4A",
+    "description": "A defect or regression."
+  },
+  {
+    "name": "kind: docs",
+    "color": "0366D6",
+    "description": "Documentation-only changes or issues."
+  },
+  {
+    "name": "kind: feature",
+    "color": "A2EEEF",
+    "description": "A user-facing capability request."
+  },
+  {
+    "name": "kind: maintenance",
+    "color": "FBCA04",
+    "description": "Repository maintenance or infrastructure work."
+  },
+  {
+    "name": "prompt",
+    "color": "5319E7",
+    "description": "Prompt design, prompt tuning, and prompt-quality discussion."
+  },
+  {
+    "name": "needs: compliance",
+    "color": "B60205",
+    "description": "The author or reporter needs to fix template or policy gaps."
+  },
+  {
+    "name": "needs: duplicate-review",
+    "color": "FBCA04",
+    "description": "Automation found similar existing work that needs maintainer review."
+  },
+  {
+    "name": "needs: linked-context",
+    "color": "5319E7",
+    "description": "A pull request needs a linked issue or related pull request."
+  },
+  {
+    "name": "needs: title",
+    "color": "D73A4A",
+    "description": "A pull request title does not meet the repository title standard."
+  },
+  {
+    "name": "good first issue",
+    "color": "7057FF",
+    "description": "A scoped task that is suitable for a first contribution."
+  },
+  {
+    "name": "help wanted",
+    "color": "008672",
+    "description": "Maintainers would welcome a community contribution on this work."
+  },
+  {
+    "name": "status: needs-triage",
+    "color": "EDEDED",
+    "description": "Awaiting maintainer triage."
+  },
+  {
+    "name": "status: needs-author-feedback",
+    "color": "D4C5F9",
+    "description": "Waiting on the author or reporter to provide more information."
+  },
+  {
+    "name": "status: ready-for-work",
+    "color": "0E8A16",
+    "description": "Triaged and ready for a contributor to claim."
+  },
+  {
+    "name": "status: in-progress",
+    "color": "FBCA04",
+    "description": "Claimed by a contributor and actively being worked."
+  },
+  {
+    "name": "status: awaiting-claimer-response",
+    "color": "D93F0B",
+    "description": "Waiting for the claimer to confirm continued work before auto-unclaim."
+  },
+  {
+    "name": "status: duplicate",
+    "color": "BFDADC",
+    "description": "Closed in favor of an existing canonical issue or pull request."
+  },
+  {
+    "name": "status: superseded",
+    "color": "C5DEF5",
+    "description": "Closed because a newer pull request replaced it."
+  },
+  {
+    "name": "status: stale",
+    "color": "FBCA04",
+    "description": "Automatically marked stale due to inactivity."
+  }
+]
